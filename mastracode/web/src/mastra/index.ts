@@ -18,6 +18,7 @@
  */
 
 import { homedir } from 'node:os';
+import { createHtaiCodexNativeWorker } from './htai-codex-native.js';
 import { join } from 'node:path';
 import { Mastra } from '@mastra/core/mastra';
 import { LibSQLFactoryStorage } from '@mastra/libsql';
@@ -27,6 +28,7 @@ import { E2BFactorySandbox } from '@mastra/e2b';
 import { RedisStreamsPubSub } from '@mastra/redis-streams';
 import { getDatabasePath } from '@mastra/code-sdk/utils/project';
 import { DEFAULT_RETENTION } from '@mastra/code-sdk/utils/storage-maintenance';
+import { MastraAuthBetterAuth } from '@mastra/auth-better-auth';
 import { MastraAuthWorkos } from '@mastra/auth-workos';
 import { createFactorySecretEncryption, LocalFactorySandbox, MastraFactory } from '@mastra/factory';
 import { GithubIntegration } from '@mastra/factory/integrations/github/integration';
@@ -162,6 +164,11 @@ if (authDisabled) {
   }
 } else if (workosConfigured) {
   auth = new MastraAuthWorkos({ fetchMemberships: true });
+}
+else if (process.env.BETTER_AUTH_SECRET?.trim()) {
+  // Preserve current Dell production authentication and sign-up policy.
+  const signUpEnabled = process.env.MASTRACODE_BETTER_AUTH_SIGNUP_ENABLED === 'true';
+  auth = new MastraAuthBetterAuth({ secret: process.env.BETTER_AUTH_SECRET, signUpEnabled });
 }
 const secretEncryption = auth === null ? undefined : credentialEncryption();
 
@@ -419,6 +426,12 @@ export const factory = new MastraFactory({
   // the dispatcher default; invalid and non-positive values are ignored.
   dispatcher: {
     maxInFlight: positiveInt(process.env.MASTRACODE_DISPATCH_MAX_IN_FLIGHT),
+    ...(process.env.FACTORY_HTAI_CODEX_WORKER_ENABLED === 'true'
+      ? {
+          externalSkillExecutor: createHtaiCodexNativeWorker(),
+          denyModelPendingStart: (projectId: string) =>
+            projectId === 'e184905a-bda5-4adb-8a4a-af64602dcda3',
+        } : {}),
   },
   // Agent state (threads, messages, memory, OM, recall vectors) lives in the
   // single app Postgres alongside the github/app tables — one shared DB (and
