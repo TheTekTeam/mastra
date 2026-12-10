@@ -17,7 +17,8 @@
     "deploy": "pnpm run build && node scripts/validate-output.mjs && mastra deploy --skip-build",
     "start": "varlock run -- mastra start",
     "test:native": "node scripts/test-native.mjs",
-    "test": "pnpm run test:native && vitest run",
+    "test:markdown-security": "pnpm --dir ../../packages/playground-ui exec vitest run src/ds/components/MarkdownRenderer/markdown-security.test.tsx",
+    "test": "pnpm run test:native && pnpm run test:markdown-security && vitest run",
     "slack:manifest": "node scripts/slack-manifest.mjs"
   },
   "keywords": [],
