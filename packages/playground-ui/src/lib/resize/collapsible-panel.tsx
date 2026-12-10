@@ -1,6 +1,6 @@
 import type { CSSProperties, Ref } from 'react';
-import { useImperativeHandle, useRef, useState } from 'react';
-import type { PanelProps } from 'react-resizable-panels';
+import { useCallback, useImperativeHandle, useRef, useState } from 'react';
+import type { PanelImperativeHandle, PanelProps } from 'react-resizable-panels';
 import { Panel, usePanelRef } from 'react-resizable-panels';
 import { PanelEdgeIcon } from './panel-edge-icon';
 import { panelIconButtonClass } from './panel-icon-button';
@@ -48,8 +48,26 @@ export const CollapsiblePanel = ({
   // relies on its own "most recent size", which is unreliable when the panel
   // mounts already collapsed from a persisted layout (it opens at `minSize`).
   const sizeBeforeCollapseRef = useRef<number | null>(null);
-  const internalPanelRef = usePanelRef();
-  const panelRef = externalPanelRef ?? internalPanelRef;
+  const panelRef = usePanelRef();
+  // Keep an object ref for our own controls and forward the actual library handle
+  // to either kind of caller ref, including React 19 callback-ref cleanup.
+  const setPanelRef = useCallback(
+    (panel: PanelImperativeHandle | null) => {
+      panelRef.current = panel;
+      if (typeof externalPanelRef === 'function') {
+        const cleanup = externalPanelRef(panel);
+        if (typeof cleanup === 'function') {
+          return () => {
+            panelRef.current = null;
+            cleanup();
+          };
+        }
+      } else if (externalPanelRef) {
+        externalPanelRef.current = panel;
+      }
+    },
+    [externalPanelRef, panelRef],
+  );
 
   const collapsedThreshold = typeof collapsedSize === 'number' ? collapsedSize : 0;
   // Read the live size: `isCollapsed` only updates after the library's first `onResize`,
@@ -88,7 +106,7 @@ export const CollapsiblePanel = ({
 
   return (
     <Panel
-      panelRef={panelRef}
+      panelRef={setPanelRef}
       collapsedSize={collapsedSize}
       minSize={minSize}
       defaultSize={defaultSize}

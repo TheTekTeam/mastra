@@ -3,10 +3,10 @@ import { CHART_AXIS_FONT_SIZE } from './chart-layout';
 import { CHART_LABEL_COLOR } from '@/ds/tokens';
 
 export type ChartTimeTickProps = {
-  x?: number;
-  y?: number;
+  x?: number | string;
+  y?: number | string;
   index?: number;
-  payload?: { value: string; index: number; offset?: number };
+  payload?: { value: unknown; index: number; offset?: number };
   /** Buckets that print a label (from `pickTimeTicks`). */
   picked: Set<number>;
   count: number;
@@ -17,8 +17,12 @@ export type ChartTimeTickProps = {
  * An x label on picked buckets only, centred on its bucket and nudged inward only as far as it
  * takes to stay inside the plot, so the chart needs no side margin.
  */
-export function ChartTimeTick({ x = 0, y = 0, payload, picked, count, plotWidth }: ChartTimeTickProps) {
+export function ChartTimeTick({ x: rawX = 0, y: rawY = 0, payload, picked, count, plotWidth }: ChartTimeTickProps) {
   if (!payload || !plotWidth || !picked.has(payload.index)) return null;
+  // Recharts' SVG coordinate contract permits numeric strings as well as numbers.
+  const x = Number(rawX);
+  const y = Number(rawY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const text = String(payload.value);
   const half = payload.offset ?? 0;
   // Bars sit in bands (label at the band's centre); lines sit on points (first at the edge).
