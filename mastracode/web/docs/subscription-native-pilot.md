@@ -68,7 +68,10 @@ absent or declines the run. The new worker's unit tests inject a deterministic
 runner; these do not establish production-native execution or real model
 billing. Verify the full dispatcher regression suite, build, independent
 review, live native lease and receipt readback before release acceptance.
-The separate manual session/controller path also needs qualification before
-claiming every Factory entry point is subscription-only. Do not start
-manual provider-backed sessions for these projects in the meantime.
+Configured project bindings also deny standard credentials at the authenticated
+Factory credential-resolution boundary, including existing manual sessions,
+project pages and bound work-item threads. The guard uses durable session/binding
+identities and refuses auth-disabled deployments. The real HTTP/provider-boundary
+regression is part of qualification; installed end-to-end verification is still
+required before claiming every entry point is subscription-only.
 Account-level additional-usage settings must be independently confirmed.

@@ -17,6 +17,8 @@ export interface FactoryModelPolicyDependencies {
   projects: Pick<FactoryProjectsStorage, 'getById'>;
   sourceControl: Pick<SourceControlSessionLookup, 'getBySessionId'>;
   workItems: Pick<WorkItemsStorage, 'findRunBindingByThread'>;
+  /** Host-owned admission policy; protected projects must never resolve ordinary model credentials. */
+  denyStandardModelCredentials?: (projectId: string) => boolean;
 }
 
 /** Resolve billing authority from authenticated identity and durable bindings, never session state. */
@@ -32,11 +34,18 @@ export async function resolveFactoryModelPolicy(
   requestContext: RequestContext,
   deps: FactoryModelPolicyDependencies,
 ): Promise<{ tenant: CredentialTenant; factoryProjectId?: string; factoryDefaultModelId?: string | null } | undefined> {
+  const deny = (id: string | null | undefined) => {
+    if (id && deps.denyStandardModelCredentials?.(id)) {
+      throw new Error('FACTORY_SUBSCRIPTION_STANDARD_MODEL_CREDENTIALS_FORBIDDEN');
+    }
+  };
   const principal = resolveAuthenticatedCredentialTenant(requestContext);
   if (!principal) return undefined;
   const controller = requestContext.get('controller') as AgentControllerRequestContext | undefined;
   if (!controller?.sessionId || !controller.resourceId) return { tenant: principal };
   const { sessionId, resourceId } = controller;
+  deny(sessionId);
+  deny(resourceId);
 
   const sourceSession = await deps.sourceControl.getBySessionId(sessionId);
   const binding =
@@ -49,6 +58,9 @@ export async function resolveFactoryModelPolicy(
           rejectAmbiguous: true,
         })
       : null;
+  // Both durable origins are checked. A conflicting binding cannot mask a protected source session.
+  deny(sourceSession?.factoryProjectId);
+  deny(binding?.factoryProjectId);
   if (!sourceSession) {
     if (!binding && (resourceId === principal.userId || resourceId.startsWith('channel:')))
       return { tenant: principal };

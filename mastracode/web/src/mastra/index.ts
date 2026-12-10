@@ -433,6 +433,9 @@ export const factory = new MastraFactory({
   // the dispatcher default; invalid and non-positive values are ignored.
   dispatcher: {
     maxInFlight: positiveInt(process.env.MASTRACODE_DISPATCH_MAX_IN_FLIGHT),
+    ...(subscriptionPilotConfiguration ? {
+      denyStandardModelCredentials: (projectId: string) => Object.hasOwn(subscriptionPilotConfiguration.projects, projectId),
+    } : {}),
     ...(htaiSubscriptionEnabled || subscriptionPilotConfiguration
       ? createSubscriptionDispatcher({
           htaiEnabled: htaiSubscriptionEnabled,

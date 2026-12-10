@@ -346,6 +346,8 @@ export interface MastraFactoryDispatcherConfig {
   /** External worker runs only within an already claimed Factory deferred decision. */
   externalSkillExecutor?: FactoryDecisionDispatcherOptions['externalSkillExecutor'];
   denyModelPendingStart?: FactoryDecisionDispatcherOptions['denyModelPendingStart'];
+  /** Deny ordinary credential resolution for protected project sessions, including manual turns. */
+  denyStandardModelCredentials?: (projectId: string) => boolean;
 }
 
 const CONTROLLER_ID = 'code';
@@ -529,6 +531,9 @@ export class MastraFactory {
     const configuredAuth = this.#config.auth;
     const auth: IMastraAuthProvider | undefined =
       configuredAuth === null ? undefined : (configuredAuth ?? buildDefaultStudioAuth());
+    if (!auth && this.#config.dispatcher?.denyStandardModelCredentials) {
+      throw new Error('Subscription-protected Factory projects require authenticated credential policy');
+    }
     if (auth && !this.#config.secretEncryption) {
       console.warn(
         "[factory] auth is enabled but 'secretEncryption' is not configured. Persisted model credentials, " +
@@ -748,6 +753,9 @@ export class MastraFactory {
       projects: factoryProjectsStorage,
       sourceControl: sourceControlSessions,
       workItems: workItemsStorage,
+      ...(this.#config.dispatcher?.denyStandardModelCredentials ? {
+        denyStandardModelCredentials: this.#config.dispatcher.denyStandardModelCredentials,
+      } : {}),
     };
     if (auth) {
       registerTenantCredentialResolver(modelCredentialsStorage, deploymentModelProviders, requestContext =>
