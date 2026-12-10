@@ -207,8 +207,9 @@ function EventRow({ label, data, color, height = 32, domain, zoomDomain }: Event
               data={data}
               fill={color}
               isAnimationActive={false}
-              shape={(props: Record<string, unknown>) => {
-                const cx = props.cx as number;
+              shape={({ cx }) => {
+                // Recharts can omit coordinates for points outside the domain.
+                if (cx === undefined || !Number.isFinite(cx)) return null;
                 return (
                   <g>
                     <rect x={cx - 6} y={0} width={12} height={height} fill="transparent" />

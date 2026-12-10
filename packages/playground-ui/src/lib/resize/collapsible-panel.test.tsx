@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentProps, CSSProperties, ReactNode, RefObject } from 'react';
-import { createRef } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref } from 'react';
+import { createRef, useImperativeHandle, useRef } from 'react';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,20 +25,23 @@ const panelMocks = vi.hoisted(() => {
 type MockPanelSize = { inPixels: number };
 
 vi.mock('react-resizable-panels', () => ({
-  usePanelRef: () => ({ current: panelMocks.handle }),
+  usePanelRef: () => useRef<PanelImperativeHandle | null>(null),
   Panel: ({
     children,
     className,
     collapsedSize,
     onResize,
     style,
+    panelRef,
   }: {
     children: ReactNode;
     className?: string;
     collapsedSize?: number;
     onResize?: (size: MockPanelSize, id: string | number | undefined, previousSize: MockPanelSize | undefined) => void;
     style?: CSSProperties;
+    panelRef?: Ref<PanelImperativeHandle | null>;
   }) => {
+    useImperativeHandle(panelRef, () => panelMocks.handle, []);
     return (
       <section data-panel data-testid="panel" className={className} style={style}>
         <button
@@ -104,19 +107,36 @@ describe('CollapsiblePanel', () => {
     expect(contentWrapper?.getAttribute('hidden')).toBe('');
   });
 
-  it("drives the caller's panelRef when one is provided", () => {
-    const externalResize = vi.fn();
-    const externalRef = {
-      current: { resize: externalResize, getSize: () => ({ inPixels: 300 }) },
-    } as unknown as RefObject<PanelImperativeHandle | null>;
-
-    render(<Harness minSize={280} defaultSize={300} panelRef={externalRef} />);
+  it('forwards the actual panel handle to an object ref and clears it on unmount', () => {
+    const externalRef = createRef<PanelImperativeHandle>();
+    const { unmount } = render(<Harness minSize={280} defaultSize={300} panelRef={externalRef} />);
+    expect(externalRef.current).toBe(panelMocks.handle);
     fireEvent.click(screen.getByTestId('resize-collapsed'));
-
     fireEvent.click(screen.getByRole('button', { name: 'Expand panel' }));
+    expect(panelMocks.handle.resize).toHaveBeenCalledWith(300);
+    unmount();
+    expect(externalRef.current).toBeNull();
+  });
 
-    expect(externalResize).toHaveBeenCalledWith(300);
-    expect(panelMocks.handle.resize).not.toHaveBeenCalled();
+  it('forwards callback refs without losing internal controls', () => {
+    const externalRef = vi.fn();
+    const { unmount } = render(<Harness defaultSize={300} panelRef={externalRef} />);
+    expect(externalRef).toHaveBeenCalledWith(panelMocks.handle);
+    fireEvent.click(screen.getByTestId('resize-collapsed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand panel' }));
+    expect(panelMocks.handle.resize).toHaveBeenCalledWith(300);
+    unmount();
+    expect(externalRef).toHaveBeenLastCalledWith(null);
+  });
+
+  it('preserves React 19 callback-ref cleanup', () => {
+    const cleanupRef = vi.fn();
+    const externalRef = vi.fn(() => cleanupRef);
+    const { unmount } = render(<Harness panelRef={externalRef} />);
+    expect(externalRef).toHaveBeenCalledWith(panelMocks.handle);
+    unmount();
+    expect(cleanupRef).toHaveBeenCalledTimes(1);
+    expect(externalRef).not.toHaveBeenCalledWith(null);
   });
 
   describe('expand button', () => {
