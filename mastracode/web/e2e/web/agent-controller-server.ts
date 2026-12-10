@@ -41,6 +41,8 @@ export interface ScenarioServerOptions {
   yolo?: boolean;
   /** Attach a real sandboxed workspace + file/shell tools to the agent. */
   workspace?: boolean;
+  /** Explicitly initialise the static workspace before serving readiness checks. */
+  initializeWorkspace?: boolean;
   /** Attach lightweight browser tools to the agent, matching provider tool names. */
   browser?: 'stagehand' | 'agent-browser' | false;
   /**
@@ -108,6 +110,7 @@ export async function startAgentControllerServer(
   const {
     yolo = true,
     workspace: withWorkspace = false,
+    initializeWorkspace = false,
     browser: browserProvider = false,
     inheritStorageFromMastra = false,
     useMastraCodeStateSchema = false,
@@ -126,6 +129,7 @@ export async function startAgentControllerServer(
     filesystem: new LocalFilesystem({ basePath: workspaceRoot, allowedPaths: [workspaceRoot] }),
     sandbox: new LocalSandbox({ workingDirectory: workspaceRoot }),
   });
+  if (initializeWorkspace) await workspace.init();
   const tools: Record<string, unknown> | undefined = withWorkspace ? await createWorkspaceTools(workspace) : undefined;
 
   // Minimal request_access tool — mirrors mastracode's version but without the

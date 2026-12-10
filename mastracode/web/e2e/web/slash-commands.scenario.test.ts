@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { transcriptReducer, initialTranscript } from '../../../factory-ui/src/ui/domains/chat/services/transcript';
+import { initialChatRuntime, runtimeReducer } from '../../../factory-ui/src/ui/domains/chat/services/runtime';
 
 /**
  * Slash commands are client-side only (they push local notices into the
@@ -36,15 +37,16 @@ describe('slash commands (reducer-level)', () => {
 
   it('/cost produces a notice with token usage', () => {
     // Simulate a usage_update event followed by a /cost notice.
-    let state = transcriptReducer(initialTranscript, {
+    const runtime = runtimeReducer(initialChatRuntime, {
       type: 'event',
       event: { type: 'usage_update', usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 } },
     });
 
-    // App.tsx reads transcript.usage and formats a notice.
-    const u = state.usage;
+    // The chat command reads runtime usage, not transcript state.
+    const u = runtime.usage;
+    expect(u).toEqual({ promptTokens: 100, completionTokens: 50, totalTokens: 150 });
     const costText = `Tokens — prompt: ${u?.promptTokens ?? 0}, completion: ${u?.completionTokens ?? 0}, total: ${u?.totalTokens}`;
-    state = transcriptReducer(state, { type: 'localNotice', text: costText, level: 'info' });
+    const state = transcriptReducer(initialTranscript, { type: 'localNotice', text: costText, level: 'info' });
 
     const notice = state.entries.find(e => e.kind === 'notice');
     expect(notice).toBeDefined();
