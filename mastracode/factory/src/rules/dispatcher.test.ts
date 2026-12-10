@@ -1272,6 +1272,33 @@ describe('FactoryDecisionDispatcher', () => {
     }
   });
 
+  it.each([false, true])('blocks standard model fallback for a protected project (external executor installed: %s)', async withExecutor => {
+    const storage = (await createFactoryStorageForTests()).workItems;
+    const { item, transitionService } = await queueDecision(storage, {
+      type: 'invokeSkill', role: 'work', skillName: 'factory-plan',
+      idempotencyKey: 'subscription-fallback-denied',
+    });
+    await bindWorkRun(storage, item.id);
+    const { controller, session, sendNotificationSignal } = createSession();
+    const primeCredentials = vi.fn(async () => {});
+    const externalSkillExecutor = vi.fn(async () => false);
+    const dispatcher = new FactoryDecisionDispatcher({
+      controller: controller as never, storage, transitionService, primeCredentials,
+      isAutoRunEnabled: async () => true,
+      denyModelPendingStart: id => id === PROJECT_ID,
+      ...(withExecutor ? { externalSkillExecutor } : {}),
+    });
+    await dispatcher.runOnce(new Date('2030-01-01T00:00:00Z'));
+    const record = (await storage.listDeferredDecisions('org-1', PROJECT_ID))[0];
+    expect(record?.status).not.toBe('succeeded');
+    expect(record?.lastError).toContain('FACTORY_SUBSCRIPTION_MODEL_FALLBACK_FORBIDDEN');
+    expect(primeCredentials).not.toHaveBeenCalled();
+    expect(controller.createSession).not.toHaveBeenCalled();
+    expect(session.sendSignal).not.toHaveBeenCalled();
+    expect(sendNotificationSignal).not.toHaveBeenCalled();
+    if (withExecutor) expect(externalSkillExecutor).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the resolved skill activation as the bound session kickoff prompt', async () => {
     const storage = (await createFactoryStorageForTests()).workItems;
     const { item, transitionService } = await queueDecision(storage, {

@@ -163,6 +163,44 @@ afterEach(() => {
 });
 
 describe('trusted Factory credential policy', () => {
+  it('refuses ordinary credentials for a protected project page, manual source session and bound run', async () => {
+    const { seed, project, sourceSession, context, deps } = await setup();
+    const guarded = { ...deps, denyStandardModelCredentials: (id: string) => id === project.id };
+    const denied = 'FACTORY_SUBSCRIPTION_STANDARD_MODEL_CREDENTIALS_FORBIDDEN';
+    await expect(resolveFactoryCredentialTenant(context(project.id, OWNER, ORG, project.id), guarded)).rejects.toThrow(denied);
+    for (const scope of ['factory', 'user', 'hybrid'] as const) {
+      await seed.projects.update({ orgId: ORG, id: project.id, input: { modelScope: scope } });
+      for (const resource of [sourceSession.sessionId, project.id, 'sender']) {
+        await expect(resolveFactoryCredentialTenant(context(sourceSession.sessionId, 'sender', ORG, resource), guarded)).rejects.toThrow(denied);
+      }
+    }
+    await bindRun(seed, sourceSession, project.id);
+    await expect(resolveFactoryCredentialTenant(context(), guarded)).rejects.toThrow(denied);
+    // Exercise the registered SDK preparation boundary, not only the helper.
+    registerTenantCredentialResolver(seed.credentials, new Set(), ctx => resolveFactoryCredentialTenant(ctx, guarded));
+    await expect(prepareCredentialTenant(context())).rejects.toThrow(denied);
+  });
+
+  it('does not let an unrelated binding conceal a protected durable source session', async () => {
+    const { project, sourceSession, context, deps } = await setup();
+    const guarded = {
+      ...deps,
+      denyStandardModelCredentials: (id: string) => id === project.id,
+      workItems: {
+        findRunBindingByThread: vi.fn(async () => ({ factoryProjectId: 'other-project' }) as never),
+      },
+    };
+    await expect(resolveFactoryCredentialTenant(context(sourceSession.sessionId), guarded))
+      .rejects.toThrow('FACTORY_SUBSCRIPTION_STANDARD_MODEL_CREDENTIALS_FORBIDDEN');
+  });
+
+  it('preserves ordinary credentials for unrelated source sessions', async () => {
+    const { context, deps } = await setup();
+    const guarded = { ...deps, denyStandardModelCredentials: () => false };
+    await expect(resolveFactoryCredentialTenant(context(), guarded))
+      .resolves.toMatchObject({ orgId: ORG, userId: OWNER });
+  });
+
   it('uses the durable owner for interactive, tagged, and restarted sessions', async () => {
     const { seed, project, sourceSession, context } = await setup();
     await seed.projects.update({ orgId: ORG, id: project.id, input: { modelScope: 'user' } });
@@ -776,7 +814,7 @@ describe('trusted Factory credential policy', () => {
   });
 
   it('ignores HTTP state forgery during real Agent model resolution and fails closed on subsequent policy errors', async () => {
-    const { seed, project, sourceSession, context } = await setup();
+    const { seed, project, sourceSession, context, deps } = await setup();
     await seed.projects.update({ orgId: ORG, id: project.id, input: { modelScope: 'user' } });
     const keys: Array<string | undefined> = [];
     const usage = {
@@ -880,6 +918,16 @@ describe('trusted Factory credential policy', () => {
       expect(run.status).toBe(200);
       expect(new Set(keys)).toEqual(new Set([key]));
     }
+    // A previously working manual session cannot reuse cached ordinary credentials
+    // when host-owned subscription protection is configured.
+    const deny = { ...deps, denyStandardModelCredentials: (id: string) => id === project.id };
+    registerTenantCredentialResolver(seed.credentials, new Set(), ctx => resolveFactoryCredentialTenant(ctx, deny));
+    keys.length = 0;
+    const protectedRun = await app.request(`${path}/execute`, { method: 'POST' });
+    expect(protectedRun.status).toBe(503);
+    expect(await protectedRun.json()).toEqual({ error: 'FACTORY_SUBSCRIPTION_STANDARD_MODEL_CREDENTIALS_FORBIDDEN' });
+    expect(keys).toEqual([]);
+    registerTenantCredentialResolver(seed.credentials, new Set(), ctx => resolveFactoryCredentialTenant(ctx, deps));
     keys.length = 0;
     vi.spyOn(seed.projects, 'getById').mockRejectedValueOnce(new Error('database unavailable'));
     const refused = await app.request(`${path}/execute`, { method: 'POST' });
