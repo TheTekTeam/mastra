@@ -1070,6 +1070,11 @@ export class FactoryDecisionDispatcher {
           if (typeof handled !== 'boolean') throw new Error('Factory external skill result is invalid.');
           if (handled) return;
         }
+        // A subscription-only project cannot fall through if its external
+        // executor is unavailable, disabled, or returns false.
+        if (this.#denyModelPendingStart?.(record.factoryProjectId)) {
+          throw new Error('FACTORY_SUBSCRIPTION_MODEL_FALLBACK_FORBIDDEN');
+        }
         const binding = await this.#requireOrPrepareBinding(record, decision.role);
         await this.#withBindingSkillRun(binding.id, async () => {
           const item = record.workItemId
