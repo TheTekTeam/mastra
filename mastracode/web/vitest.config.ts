@@ -8,7 +8,14 @@ export default defineConfig({
           name: 'unit:mastracode-web',
           environment: 'node',
           include: ['src/**/*.test.ts'],
-          exclude: ['**/node_modules/**', '**/dist/**'],
+          // These two files use node:test, including nested subtests. The
+          // package test command runs them first via the required native runner.
+          exclude: [
+            '**/node_modules/**',
+            '**/dist/**',
+            'src/mastra/htai-codex-native.test.ts',
+            'src/mastra/subscription-native-pilot.test.ts',
+          ],
         },
       },
       {
