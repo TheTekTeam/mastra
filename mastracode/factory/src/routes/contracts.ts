@@ -331,6 +331,7 @@ const decisionStatusSchema = z.enum([
   'superseded',
   'leased',
   'retry',
+  'quota_paused',
   'succeeded',
   'failed',
 ]);

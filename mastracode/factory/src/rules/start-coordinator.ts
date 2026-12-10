@@ -92,7 +92,7 @@ export interface FactoryStartPreparedResult {
   sessionId: string;
   branch: string;
   revision: number;
-  kickoffStatus: 'pending' | 'leased' | 'retry' | 'sent' | 'failed';
+  kickoffStatus: 'pending' | 'leased' | 'retry' | 'quota_paused' | 'sent' | 'failed';
   replayed: boolean;
 }
 

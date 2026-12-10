@@ -868,6 +868,45 @@ describe('WorkItemsStorage', () => {
     expect((await storage.listDeferredDecisions('org1', 'p1'))[0]?.status).toBe('superseded');
   });
 
+  it('persists quota pauses, does not claim early and retains the ordinary failure budget', async () => {
+    const storage = await makeStorage();
+    const scope = { orgId: 'org1', factoryProjectId: 'p1' };
+    const created = await storage.upsert({ ...scope, userId: 'u', input });
+    const now = new Date('2030-01-01T00:00:00.000Z');
+    await storage.commitRuleEvaluation({
+      ...scope,
+      workItemId: created.item.id,
+      ingress: { identity: 'quota-pause-1', triggerType: 'test' },
+      configVersion: 'rules-v1',
+      expectedRevision: created.item.revision,
+      actor: { type: 'system', id: 'rules' },
+      outcome: { status: 'accepted' },
+      decisions: [{ type: 'invokeSkill', role: 'work', skillName: 'factory-plan', idempotencyKey: 'quota-pause-1' }],
+      causalChain: [], now,
+    });
+    const claim = (at: Date) => storage.claimDeferredDecisions({
+      ownerId: 'worker-1', now: at, leaseExpiresAt: new Date(at.getTime() + 30_000), limit: 1,
+    });
+    const [first] = await claim(now);
+    expect(first).toMatchObject({ attempts: 1, quotaPauses: 0, status: 'leased' });
+    const due = new Date(now.getTime() + 300_000);
+    const paused = await storage.failDeferredDecision({
+      ...scope, id: first!.id, ownerId: 'worker-1', now, availableAt: due,
+      lastError: 'Quota exhausted', failureCode: 'run_quota_exhausted', terminal: false, quotaPaused: true,
+    });
+    expect(paused).toMatchObject({ status: 'quota_paused', quotaPauses: 1, attempts: 1, failureOccurrence: 0 });
+    expect((await storage.listDecisionPageByStatus({ ...scope, status: 'quota_paused', limit: 5 })).decisions[0]?.id)
+      .toBe(first!.id);
+    expect(await claim(new Date(due.getTime() - 1))).toEqual([]);
+    const [resumed] = await claim(due);
+    expect(resumed).toMatchObject({ id: first!.id, status: 'leased', quotaPauses: 1, attempts: 2 });
+    const failure = await storage.failDeferredDecision({
+      ...scope, id: resumed!.id, ownerId: 'worker-1', now: due, availableAt: due,
+      lastError: 'Ordinary failure', failureCode: 'session_unavailable', terminal: false,
+    });
+    expect(failure).toMatchObject({ status: 'retry', quotaPauses: 1, attempts: 2 });
+  });
+
   it('pages each status on its own newest-first keyset', async () => {
     const storage = await makeStorage();
     const scope = { orgId: 'org1', factoryProjectId: 'p1' };
